@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GapTally · Check bank feed gaps before importing a CSV</title>
+<meta name="description" content="Find possible missing transactions, repeated entries and flipped signs in two CSVs. Compare locally, review overlaps and export selected rows for a bank feed backfill.">
+<link rel="icon" href="data:,"><style>*{box-sizing:border-box} [hidden]{display:none!important}
+:root{--ink:#153431;--deep:#103e38;--soft:#546d68;--rule:#dae4df;--lime:#c9f682;--green:#086150}
+body{margin:0;background:#f4f7f4;color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+.wrap{max-width:1140px;width:91%;margin:auto}
+header{background:white;border-bottom:1px solid var(--rule)}header .wrap{min-height:76px}
+.line,.actions,.logo,.privacy{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.line{justify-content:space-between}.logo{font-size:23px;letter-spacing:-1px;gap:10px}
+button,a,input,select,textarea,.pick{font:inherit;font-size:15px;color:inherit;border:1px solid #bccdc7;background:white;padding:10px 15px;border-radius:9px;max-width:100%}
+button,a,.pick,summary{cursor:pointer;font-weight:600;text-decoration:none}
+a:hover,button:hover,.pick:hover{box-shadow:0 0 0 2px #66a793;filter:brightness(.98)}
+button:disabled{opacity:.54;cursor:default;box-shadow:none}
+.plain{background:none;border-color:transparent;color:var(--green);padding:6px}
+.primary,.active{background:var(--green);color:white;border-color:transparent}
+.accent{background:var(--lime);color:var(--ink);border-color:transparent}
+.wide{width:100%;font-size:16px;padding:14px}
+.intro{padding:48px 0 32px;display:grid;grid-template-columns:1.2fr 1fr;column-gap:40px;align-items:end}
+.eyebrow{font:700 13px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.6px;color:var(--green);grid-column:1/-1;margin-bottom:10px}
+h1,h2,p{margin:0}h1{font-size:clamp(38px,4.7vw,64px);line-height:1.04;letter-spacing:-.057em;font-weight:650}
+h2{font-size:24px;letter-spacing:-.8px;line-height:1.22}.intro p{font-size:20px;color:var(--soft);max-width:440px;padding-bottom:4px}
+.columns{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;align-items:start}
+.box,aside{border-radius:20px;background:white;padding:30px;border:1px solid var(--rule);min-width:0}
+aside{background:var(--deep);color:white;border-color:transparent;overflow:hidden;position:relative}
+aside .eyebrow{color:var(--lime)}aside p{color:#d4e8e3;margin-top:9px}aside small{color:#daeae6}
+.muted,small,#range{color:var(--soft)}.muted{margin:9px 0 21px}small,#range,label{font-size:14px}
+.slip{background:#fafeff;border-radius:12px;color:var(--ink);padding:8px 17px;margin:22px 0;transform:rotate(-1.4deg);box-shadow:4px 6px 0 #387468}
+.slip .line{padding:10px 0;gap:6px;font-size:14px;flex-wrap:nowrap}
+.slip .line+.line{border-top:1px dashed #c1d1cc}.slip span{flex:1}.slip small{color:var(--soft);font:13px monospace}
+.slip span+b,.amount{font:600 15px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+i{display:inline-block;text-align:center;font:600 13px/1.3 system-ui;padding:4px 8px;border-radius:7px;width:76px}
+.Matched{color:#076747;background:#dcf7e8}.Gap{color:#823f02;background:#ffe4bc}.Sign{color:#9a203b;background:#ffe5eb}.Review{color:#493f96;background:#ebeaff}.Books{background:#e4ecee}
+.privacy{justify-content:center;margin-top:13px;gap:6px}
+.file{border:1px dashed #92afa5;border-radius:13px;padding:16px;margin-bottom:14px;background:#f9fbf9;overflow-wrap:anywhere}
+.file b,.item b{display:block}.file small{display:block;margin-top:3px}
+.file .line>div:first-child{flex:1;min-width:125px}.pick{padding:8px 12px;color:var(--green)}
+details{margin:18px 0}summary{color:var(--green);font-size:15px}details p{margin:14px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 0}
+input,select,textarea{width:100%;min-width:0;padding:9px}
+select{appearance:none;padding-right:30px;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='12'%3E%3Cpath d='M3 3l5 5 5-5' stroke='%23153d35' fill='none' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 8px center}
+label{min-width:0}textarea{height:110px;margin:10px 0}
+#error,.error{color:#a41b30;margin-bottom:12px}#error:empty{display:none}
+.guide{padding:20px 0;border-top:1px solid var(--rule);margin-top:30px}footer{padding:15px 0 30px}
+#report{padding-top:38px}#report h1{font-size:42px}
+#filters{margin:18px 0;gap:8px}#filters button{font-size:14px;padding:9px 12px}
+#notice{padding:15px 18px;background:#fff2d8;border-radius:12px;color:#683e04}
+#search{max-width:320px}.results{margin:16px 0;padding:0;overflow:hidden}
+.item{display:grid;grid-template-columns:1fr 1.5fr 1fr 2fr .6fr;align-items:center;gap:12px;border-bottom:1px solid var(--rule);padding:16px 20px;overflow-wrap:anywhere}
+.item:last-child{border:0}.item small{display:block}.legend{background:#e9efeb;color:#45625c;font-weight:600;font-size:14px;padding-block:10px}
+.item input{width:22px;height:22px;accent-color:var(--green);cursor:pointer}
+.export{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:20px;margin:18px 0;position:sticky;bottom:8px;box-shadow:0 6px 24px #1c403817}
+.actions select{width:auto}.export h2{font-size:20px}.blank{padding:25px}
+@media(max-width:920px){.columns,.intro{grid-template-columns:1fr}.intro p{margin-top:16px;max-width:none}.wrap{max-width:680px}.item{grid-template-columns:1fr 1fr 1fr}.item div:nth-child(4){grid-column:1/3}.legend{display:none}.export{position:static}}
+@media(max-width:560px){.wrap{width:92%}.box,aside{padding:18px}.results{padding:0}.intro{padding:30px 0 20px}.intro p{font-size:17px}header .actions{gap:4px}header button,header a{font-size:13px;padding:7px}.logo{font-size:19px;gap:5px}.logo svg{width:27px}header .wrap{gap:4px;padding:10px 0}h2{font-size:21px}.slip{padding:7px 10px}.slip .line{font-size:13px}.slip span+b{font-size:13px}.item{padding:14px;gap:8px;font-size:14px}.amount{font-size:14px}.grid{grid-template-columns:1fr}.pages small{order:3}.export .actions{gap:6px}#report h1{font-size:34px}.actions{gap:6px}.export button{padding:10px}.file{padding:12px}}
+
+</style></head>
+<body>
+<header><div class="wrap line"><strong class="logo"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#123d39" rx="9"/><path stroke="#c7f77a" stroke-width="3" d="M9 10h18M9 17h7m6 0h5M9 24h18"/></svg>GapTally</strong>
+<div class="actions"><button class="plain" id="help">How it works</button><a download="GapTally-offline.zip" href="./GapTally-offline.zip" id="offline">Download offline</a></div></div></header>
+<main class="wrap">
+<section id="start">
+<div class="intro"><div class="eyebrow">Bank feed recovery</div>
+<h1>Find the gaps before<br>you import again.</h1>
+<p>Compare a bank CSV with your books. Spot overlaps and reversed signs, then export just the rows you approve.</p></div>
+<div class="columns">
+<div class="box">
+<div class="line"><h2>Compare your files</h2><button id="reset" class="plain">Clear</button></div>
+<p class="muted">One account, one currency, same period. Use posted transactions.</p>
+<div id="inputs"></div>
+<details id="settings"><summary>Date window &amp; matching</summary>
+<div class="grid"><label>Backfill from<input id="from" type="date"></label><label>Through<input id="to" type="date"></label>
+<label>Posting tolerance<select id="days"><option value="0">Same day</option><option value="1">± 1 day</option><option value="3" selected>± 3 days</option><option value="7">± 7 days</option></select></label></div><small>Dates limit eligible bank rows. All supplied book rows are checked for overlap.</small></details>
+<p role="alert" id="error"></p>
+<button class="primary wide" id="compare">Compare transactions</button>
+<small class="privacy"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2"/><path d="M6 9V6a4 4 0 0 1 8 0v3"/></svg>Processed in this tab. No file uploads.</small>
+</div>
+<aside>
+<div class="eyebrow">Interactive example</div><h2>A week with a broken feed</h2>
+<p>A repair shop reconnects its bank. Two charges look alike, and a refund has the wrong sign.</p>
+<div class="slip">
+<div class="line"><b>River Street Repairs</b><small>DEC 01–07</small></div>
+<div class="line"><span>Counter sales</span><b>+840.00</b><i class="Matched">Matched</i></div>
+<div class="line"><span>Workshop rent</span><b>−425.00</b><i class="Gap">Gap</i></div>
+<div class="line"><span>Metro fuel × 2</span><b>−38.50</b><i class="Review">Review</i></div>
+<div class="line"><span>Parts refund</span><b>+15.00</b><i class="Sign">Sign</i></div>
+</div>
+<button id="demo" class="accent wide">Try the sample files</button>
+<small class="privacy">Synthetic data · no signup</small>
+</aside></div>
+</section>
+<section id="report" hidden>
+<div class="line"><div><div class="eyebrow" id="mode"></div><h1>Review transactions</h1></div><div class="actions"><button id="edit">Edit files</button><button id="audit">Audit CSV</button></div></div>
+<p class="muted" id="totals"></p><div id="notice"></div>
+<div id="filters" class="actions"></div>
+<div class="line"><input aria-label="Search descriptions" id="search" type="search" placeholder="Search descriptions"><span id="range"></span></div>
+<div class="box results"><div class="item legend"><span>Source / date</span><span>Description</span><span>Amount</span><span>Evidence</span><span>Include</span></div><div id="items"></div></div>
+<div class="line pages"><button id="previous">Previous</button><small>Record 1 is the header. Books shows all unpaired book rows.</small><button id="next">Next</button></div>
+<div class="box export"><div><h2 id="selected" aria-live="polite"></h2><small>Backfill draft · verify signs, dates and account before import.</small></div><div class="actions"><select aria-label="Export date format" id="format"><option value="ISO">YYYY-MM-DD</option><option value="MDY">MM/DD/YYYY</option><option value="DMY">DD/MM/YYYY</option></select><button class="primary" id="save">Export selected</button></div></div>
+<details><summary>Check again after importing or reconnecting</summary><p>Keep the bank statement and replace the books CSV with a fresh export. Review any remaining gaps and new repeated rows. Do not import the draft twice.</p><button id="recheck">Replace books CSV</button></details>
+</section>
+<details id="guide" class="guide"><summary>File guide &amp; limits</summary>
+<p>Use UTF-8 CSV, semicolon or tab files with a header row. Export one posted bank account and its corresponding transaction list from your accounting software. Include a few extra dates on both sides if possible. Remove totals, pending rows, split allocations and extra headers. Use 1–20,000 rows per file, up to 4 MB.</p>
+<p>Map the date, description and signed amount, or separate spent and received columns. Check the preview against a known expense. Select the decimal mark explicitly. Dates with a four-digit year first are read year-month-day. Other dates need MDY or DMY. Use one currency with up to two decimal places.</p>
+<p>Matched means unique on both sides by date, signed amount and normalized description. Review and Sign flag possible overlap, repeated amounts or opposite signs. Books rows may already appear as candidates. Gap means no equal absolute amount within the posting window and no same-day signed repeat. A gap can still be an edited amount, split, fee or late posting. Verify in the original records.</p>
+<p>Only selected gaps go into the three-column draft. Rows beginning with formula-like text get a leading apostrophe. Check your software’s regional format and import preview. No ledger changes, bank connections, tax advice or automatic imports. Protect exported files. Reload to clear this session.</p>
+<p><button id="sampleBank">Sample bank CSV</button> <button id="sampleBooks">Sample books CSV</button></p><p id="source"><a download="GapTally-source.zip" href="./GapTally-source.zip">Source and tests (ZIP)</a></p></details>
+<footer class="line"><small>GapTally · v1.0.0</small><small>Independent tool · review required</small></footer>
+</main>
+<script>'use strict';
+const Engine = (() => {
+  function fail(s){throw Error(s)}
+  function parse(text){
+    text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
+    if(!text || /[\u0000\uFFFD]/.test(text))fail('Use nonempty UTF-8 text.');
+    if(text.length>4000000)fail('Maximum 4 MB per file.');
+    const head=text.split('\n',1)[0].replace(/"(?:[^"]|"")*"/g,'');
+    const sep=[',',';','\t'].sort((a,b)=>head.split(b).length-head.split(a).length)[0];
+    let r=[],row=[],s='',q=false,closed=false;
+    for(let i=0;i<=text.length;i++){
+      const c=text[i]??'\n';
+      if(q){
+        if(c!=='"')s+=c;
+        else if(text[i+1]==='"'){s+='"';i++}
+        else{q=false;closed=true}
+      } else if(c===sep || c==='\n'){
+        row.push(s.trim());s='';closed=false;
+        if(row.length>150)fail('Maximum 150 columns.');
+        if(c==='\n'){
+          if(row.some(Boolean)){
+            if(r.length && row.length!==r[0].length) fail('Column count differs at record '+(r.length+1)+'. Remove summaries and check the delimiter.');
+            r.push(row);
+            if(r.length>20001)fail('Maximum 20,000 transactions.');
+          }
+          row=[];
+        }
+      } else if(c==='"' && !s && !closed)q=true;
+      else if(closed || c==='"')fail('Unexpected quote around record '+(r.length+1)+'.');
+      else s+=c;
+    }
+    if(q)fail('Unclosed quoted field.');
+    if(r.length<2 || r[0].length<3)fail('Include headers and at least one transaction in three or more columns.');
+    return r;
+  }
+  function date(s,fmt){
+    let m=s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    let y,a,b;
+    if(m)[,y,a,b]=m;
+    else{
+      m=s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+      if(!m || !['MDY','DMY'].includes(fmt))fail('Choose MDY or DMY for non-ISO dates.');
+      [,a,b,y]=m;if(fmt==='DMY')[a,b]=[b,a];
+    }
+    const d=new Date(Date.UTC(+y,+a-1,+b));
+    if(d.getUTCFullYear()!==+y || d.getUTCMonth()!==+a-1 || d.getUTCDate()!==+b)fail('Invalid calendar date.');
+    return d.toISOString().slice(0,10);
+  }
+  function cents(s,comma=false){
+    let neg=/^\(.*\)$/.test(s);
+    if(neg)s=s.slice(1,-1);
+    s=s.replace(/^([$€£])\s*/,'');
+    if(!neg && /^[+-]/.test(s)){neg=s[0]==='-';s=s.slice(1).replace(/^[$€£]/,'')}
+    if(comma)s=s.replace(/[.,]/g,c=>c==='.'?',':'.');
+    if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(s))fail('Check amount, decimal mark and grouping.');
+    const [whole,part='']=s.replaceAll(',','').split('.');
+    const n=Number(whole)*100+Number(part.padEnd(2,'0'));
+    if(n>100000000000)fail('Amount exceeds 1 billion per row.');
+    return neg?-n:n;
+  }
+  function convert(r,m){
+    const idx=m.split?[m.d,m.t,m.out,m.inc]:[m.d,m.t,m.a];
+    if(idx.some(i=>!Number.isInteger(i)||i<0||i>=r[0].length)||new Set(idx).size!==idx.length)fail('Choose distinct source columns.');
+    return r.slice(1).map((row,i)=>{
+      try{
+        let n;
+        if(m.split){
+          const o=cents(row[m.out]||'0',m.comma),p=cents(row[m.inc]||'0',m.comma);
+          if(o<0||p<0||o&&p)fail('Use nonnegative split columns with one populated side.');
+          n=p-o;
+        }else n=cents(row[m.a],m.comma);
+        if(m.flip)n=-n;
+        if(!n)fail('Zero or missing amount.');
+        const t=row[m.t].replace(/\s+/g,' ');
+        if(!t||t.length>500)fail('Description must be 1–500 characters.');
+        const d=date(row[m.d],m.fmt);
+        return {i:i+2,d,t,n,day:Date.parse(d)/86400000};
+      }catch(e){fail('Record '+(i+2)+' · '+e.message)}
+    });
+  }
+  const key=r=>JSON.stringify([r.d,r.n,r.t.normalize('NFC').toLowerCase()]);
+  function groups(rows,fn){
+    const map=new Map();
+    for(const row of rows){let k=fn(row);if(!map.has(k))map.set(k,[]);map.get(k).push(row)}
+    return map;
+  }
+  function compare(bank,books,days=3,from='',to=''){
+    if(!Number.isInteger(days)||days<0||days>7)fail('Invalid posting tolerance.');
+    if(from && to && from>to)fail('Start date comes after end date.');
+    const A=groups(bank,key), B=groups(books,key);
+    const byValue=groups(books,r=>r.day+'|'+r.n);
+    const repeated=groups(bank,r=>r.day+'|'+r.n);
+    const used=new Set(),seen=new Set(),result=[];
+    for(const row of bank){
+      const {d,n,day}=row,k=key(row),same=B.get(k)||[];
+      const exact=A.get(k).length===1&&same.length===1;
+      let status='Gap', why='No equal amount in window',peers=[],count=0;
+      if(exact){
+        peers=same;used.add(same[0]);status='Matched';why='Same date, sign, amount and text';count=1;
+      }else{
+        let pos=0,rev=0;
+        for(const sign of [1,-1]) for(let i=0;i<=days;i++)for(const off of (i?[i,-i]:[0])){
+          const list=byValue.get((day+off)+'|'+(sign*n))||[];
+          if(sign===1)pos+=list.length;else rev+=list.length;
+          if(list.length&&!seen.has(list)){seen.add(list)}
+          if(peers.length<4)peers.push(...list.slice(0,4-peers.length));
+        }
+        count=pos+rev;
+        if(repeated.get(day+'|'+n).length>1 || same.length>1){status='Review';why='Repeated value on the same date'}
+        else if(pos){status='Review';why='Same amount, different date or text'}
+        else if(rev){status='Sign';why='Opposite sign in books'}
+      }
+      const inside=(!from||d>=from)&&(!to||d<=to);
+      result.push({row,peers,count,status,why,inside,eligible:inside&&status==='Gap'});
+    }
+    for(const row of books) if(!used.has(row)){
+      const candidate=seen.has(byValue.get(row.day+'|'+row.n));
+      result.push({row,peers:[],count:0,status:'Books',why:candidate?'Unpaired · possible counterpart':'Only in books',inside:true,eligible:false});
+    }
+    return result;
+  }
+  const money=n=>(n<0?'-':'')+Math.floor(Math.abs(n)/100)+'.'+String(Math.abs(n)%100).padStart(2,'0');
+  function safe(s){return /^[\s\u0000-\u001f\u200b\ufeff]*[=+@\-＝＋＠－]/u.test(s)?"'"+s:s}
+  const csv=rows=>rows.map(row=>row.map(s=>'"'+String(s).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n';
+  function patch(results,picks,fmt){
+    const selected=results.filter(x=>x.eligible&&picks.has(x.row.i));
+    if(!selected.length)fail('Select a checked gap first.');
+    return csv([['Date','Description','Amount'],...selected.map(({row:r})=>{
+      const [y,m,d]=r.d.split('-');
+      return [fmt==='DMY'?[d,m,y].join('/'):fmt==='MDY'?[m,d,y].join('/'):r.d,safe(r.t),money(r.n)]
+    })]);
+  }
+  function audit(results,picks){
+    return csv([['Source','Record','Date','Description','Amount','Status','Reason','Book records (first 4)','Candidates','In bank window','In patch'],...results.map(x=>{
+      const r=x.row,b=x.status==='Books';
+      return [b?'Books':'Bank',r.i,r.d,safe(r.t),money(r.n),x.status,x.why,x.peers.map(p=>p.i).join(' | '),x.count,b?'':x.inside,x.eligible&&picks.has(r.i)]
+    })])
+  }
+  return {parse,date,cents,convert,compare,money,patch,audit};
+})();
+if(typeof module!=='undefined') module.exports=Engine;
+
+const samples=["Date,Description,Amount\n2026-12-01,Counter sales,840.00\n2026-12-02,Workshop rent,-425.00\n2026-12-03,Metro fuel,-38.50\n2026-12-03,Metro fuel,-38.50\n2026-12-04,Parts refund,15.00\n2026-12-04,\"Paper, ink\",-24.75\n2026-12-05,Card settlement,265.30\n2026-12-07,Water bill,-92.30\n","Posting Date,Payee,Spent,Received\n2026-12-01,Counter sales,,840.00\n2026-12-03,Metro fuel,38.50,\n2026-12-04,Parts refund,15.00,\n2026-12-06,Card payment,,265.30\n2026-12-07,Water bill,92.30,\n2026-12-07,Old adjustment,3.40,\n"];
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const E=Engine, sides=['Bank statement','Books export'], data=[null,null], picks=new Set();
+let results=[],page=0,current='All',demo=false,checkpoint=null;
+function download(name,body){
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([body],{type:'text/csv;charset=utf-8'}));
+  link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+function form(i){
+  const root=document.createElement('div');
+  root.className='file';
+  root.innerHTML='<div class="line"><div><b>'+sides[i]+'</b><small id="name'+i+'">'+(i?'From your accounting software':'From your bank or card')+'</small></div><div class="actions"><button class="pick">Choose CSV</button><button class="plain">Paste</button></div></div><input type="file" hidden accept=".csv,.tsv,.txt" aria-label="'+sides[i]+'"><div hidden><textarea spellcheck="false" autocomplete="off" aria-label="Paste '+sides[i]+'" placeholder="Paste CSV including headers"></textarea><button>Use pasted text</button></div><div class="config"></div>';
+  $('inputs').append(root);
+  const [choose,paste,use]=root.querySelectorAll('button'),area=root.querySelector('textarea'),file=root.querySelector('input');
+  const config=root.querySelector('.config');
+  choose.onclick=()=>file.click();
+  paste.onclick=()=>{area.parentNode.hidden=!area.parentNode.hidden;if(!area.parentNode.hidden)area.focus()};
+  use.onclick=()=>load(area.value,'Pasted rows');
+  let seq=0;
+  file.onchange=async()=>{
+    const f=file.files[0];if(!f)return;
+    file.value='';const token=++seq;
+    try{
+      if(f.size>4000000)throw Error('Maximum 4 MB.');
+      const raw=await f.text();if(token===seq)load(raw,f.name)
+    }catch(e){if(token===seq){data[i]=null;config.replaceChildren();$('name'+i).textContent=e.message}}
+  };
+  function load(raw,name,isDemo=false){
+    seq++;$('error').textContent='';data[i]=null;config.replaceChildren();area.value='';area.parentNode.hidden=true;
+    if(!isDemo){demo=false;if(i===0)checkpoint=null}
+    try{
+      const rows=E.parse(raw);
+      $('name'+i).textContent=name+' · '+(rows.length-1)+' rows';
+      const fields=rows[0].map((h,j)=>'<option value="'+j+'">'+(j+1)+' · '+esc(h)+'</option>').join('');
+      const options='<option value="-1">Choose column</option>'+fields;
+      const guess=re=>rows[0].findIndex(h=>re.test(h.trim().toLowerCase()));
+      const mapping={d:guess(/^(date|posting date|transaction date|posted date|posted|日期)$/),t:guess(/^(description|payee|narrative|details|memo|name|描述|摘要)$/),a:guess(/^(amount|value|transaction amount|金额)$/),out:guess(/^(debit|spent|money out|withdrawals?|payment|支出)$/),inc:guess(/^(credit|received|money in|deposits?|收入)$/)};
+      const ui={};config.innerHTML='<div class="grid"></div><small></small>';
+      const grid=config.firstChild,preview=config.lastChild;
+      function field(key,label,opts,val){
+        const tag=document.createElement('label');tag.textContent=label;
+        const sel=document.createElement('select');sel.innerHTML=opts;sel.value=val;
+        tag.append(sel);grid.append(tag);ui[key]=sel;sel.onchange=refresh;
+      }
+      const menu=arr=>arr.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('');
+      field('d','Date',options,mapping.d);
+      field('t','Description',options,mapping.t);
+      field('mode','Amount layout',menu([['single','Signed amount'],['split','Spent / received']]),mapping.a<0&&mapping.out>=0&&mapping.inc>=0?'split':'single');
+      field('a','Amount',options,mapping.a);
+      field('out','Spent (positive)',options,mapping.out);
+      field('inc','Received (positive)',options,mapping.inc);
+      field('fmt','Date order',menu([['ISO','Year first'],['MDY','Month first'],['DMY','Day first']]),'ISO');
+      field('decimal','Decimal mark',menu([['dot','1,234.56'],['comma','1.234,56']]),'dot');
+      field('sign','Sign convention',menu([['normal','Keep signs'],['invert','Reverse signs']]),'normal');
+      function refresh(){
+        const split=ui.mode.value==='split';
+        for(const k of ['out','inc'])ui[k].parentNode.hidden=!split;
+        ui.a.parentNode.hidden=split;
+        const map={split,fmt:ui.fmt.value,flip:ui.sign.value==='invert',comma:ui.decimal.value==='comma'};
+        for(const k of Object.keys(mapping))map[k]=Number(ui[k].value);
+        data[i]={rows,map};
+        try{
+          const items=E.convert(rows.slice(0,4),map);
+          preview.textContent='Preview · '+items.map(r=>r.d+' '+r.t+' '+E.money(r.n)).join(' / ');
+          preview.className='';
+        }catch(e){preview.textContent=e.message;preview.className='error'}
+      }
+      refresh();
+    }catch(e){$('name'+i).textContent='No file selected';$('error').textContent=sides[i]+' · '+e.message}
+  }
+  return {load,choose,area};
+}
+const forms=[form(0),form(1)];
+function total(rows){return E.money(rows.reduce((sum,r)=>sum+r.n,0))}
+function run(){
+  $('error').textContent='';
+  try{
+    const [bank,books]=data.map((src,i)=>{
+      if(!forms[i].area.parentNode.hidden)throw Error('Apply pasted text or close the paste box first.');
+      if(!src)throw Error('Add your '+sides[i].toLowerCase()+' CSV first.');
+      try{return E.convert(src.rows,src.map)}catch(e){throw Error(sides[i]+' · '+e.message)}
+    });
+    const days=+$('days').value,from=$('from').value,to=$('to').value;
+    results=E.compare(bank,books,days,from,to);
+    picks.clear();$('search').value='';current='All';page=0;
+    $('mode').textContent=(demo?'Synthetic example':'Local comparison')+' · ±'+days+' days';
+    const describe=(a,title)=>{const dates=a.map(r=>r.d).sort();return title+' · '+a.length+' rows · '+dates[0]+' to '+dates.at(-1)+' · net '+total(a)};
+    $('totals').textContent=describe(bank,'Bank')+'  /  '+describe(books,'Books');
+    const count=results.filter(x=>x.eligible).length;
+    const warnings=[count+' selectable gap'+(count===1?'':'s')+'. Check the original records first. Similar, repeated and reversed entries stay out of the draft.'];
+    if(from||to)warnings.push('Backfill range '+(from||'start')+' to '+(to||'end')+'.');
+    if(!results.some(x=>x.status==='Matched'))warnings.push('No exact matches. Check account, date range and signs.');
+    if(checkpoint){
+      const check=results.filter(x=>x.status!=='Books'&&checkpoint.has(JSON.stringify(x.row)));
+      const paired=check.filter(x=>x.status==='Matched').length;
+      warnings.unshift('Last draft · '+paired+' of '+checkpoint.size+' now matched exactly. Check remaining rows and book duplicates.');
+    }
+    $('notice').textContent=warnings.join(' ');
+    $('report').hidden=false;$('start').hidden=true;
+    filters();render();summary();window.scrollTo(0,0);
+  }catch(e){$('error').textContent=e.message}
+}
+function filters(){
+  $('filters').replaceChildren();
+  for(const status of ['All','Gap','Review','Sign','Matched','Books']){
+    const b=document.createElement('button');
+    b.textContent=status+'  '+results.filter(x=>status==='All'||status===x.status).length;
+    b.className=status===current?'active':'';b.setAttribute('aria-pressed',status===current);
+    b.onclick=()=>{page=0;current=status;filters();render()};$('filters').append(b);
+  }
+}
+function render(){
+  const term=$('search').value.trim().toLowerCase();
+  const list=results.filter(x=>(current==='All'||x.status===current)&&x.row.t.toLowerCase().includes(term));
+  const start=page*40;
+  $('previous').disabled=page===0;$('next').disabled=start+40>=list.length;
+  $('range').textContent=list.length?(start+1)+'–'+Math.min(start+40,list.length)+' of '+list.length:'0 results';
+  $('items').innerHTML=list.slice(start,start+40).map(x=>{
+    const r=x.row,isBook=x.status==='Books';
+    const peers=x.peers.map(p=>'<small>Books #'+p.i+' · '+p.d+' · '+esc(p.t)+' · '+E.money(p.n)+'</small>').join('');
+    const check=x.eligible?'<input type="checkbox" aria-label="Include bank record '+r.i+'" value="'+r.i+'" '+(picks.has(r.i)?'checked':'')+'>':'<small>'+(x.inside?'—':'Outside')+'</small>';
+    return '<div class="item"><div><small>'+(isBook?'Books':'Bank')+' #'+r.i+'</small>'+r.d+'</div><b>'+esc(r.t)+'</b><span class="amount">'+E.money(r.n)+'</span><div><i class="'+x.status+'">'+x.status+'</i><small>'+x.why+'</small>'+peers+(x.count>4?'<small>+'+(x.count-4)+' more</small>':'')+'</div><div>'+check+'</div></div>';
+  }).join('')||'<div class="blank">No rows match this filter.</div>';
+}
+function summary(){
+  const chosen=results.filter(x=>x.eligible&&picks.has(x.row.i)).map(x=>x.row);
+  $('selected').textContent=chosen.length+' selected · net '+total(chosen);
+  $('save').disabled=!chosen.length;
+}
+$('items').onchange=e=>{const n=Number(e.target.value);if(e.target.checked)picks.add(n);else picks.delete(n);summary()};
+$('search').oninput=()=>{page=0;render()};
+for(const id of ['previous','next'])$(id).onclick=()=>{page+=id==='next'?1:-1;render();$('filters').scrollIntoView()};
+$('compare').onclick=run;
+$('reset').onclick=()=>location.reload();
+$('demo').onclick=()=>{
+  if(data.some(Boolean)||forms.some(f=>f.area.value)){ $('error').textContent='Clear your current files before trying the demo.';return }
+  checkpoint=null;demo=true;
+  forms.forEach((f,i)=>f.load(samples[i],'Sample '+sides[i],true));
+  $('from').value=$('to').value='';$('days').value='3';run()
+};
+$('edit').onclick=()=>{$('start').hidden=false;$('report').hidden=true;window.scrollTo(0,0)};
+$('save').onclick=()=>{
+  download('GapTally-draft.csv',E.patch(results,picks,$('format').value));
+  checkpoint=new Set(results.filter(x=>x.eligible&&picks.has(x.row.i)).map(x=>JSON.stringify(x.row)));
+};
+$('recheck').onclick=()=>{$('edit').click();forms[1].choose.click()};
+$('audit').onclick=()=>download('GapTally-audit.csv',E.audit(results,picks));
+$('help').onclick=()=>{$('guide').open=true;$('guide').scrollIntoView()};
+$('sampleBank').onclick=()=>download('bank.csv',samples[0]);
+$('sampleBooks').onclick=()=>download('books.csv',samples[1]);
+if(location.protocol==='file:'){$('offline').hidden=true;$('source').hidden=true;}
+</script>
+</body></html>
